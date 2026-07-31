@@ -1,0 +1,1531 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Interactive D3 exploration of historical OpenFlights route records.">
+  <title>Air Routes, Two Altitudes</title>
+  <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+  <style>
+    :root {
+      --night: #0b1b32;
+      --night-2: #122844;
+      --cloud: #f4f7fb;
+      --paper: #ffffff;
+      --line: #d7e1ec;
+      --muted: #61738a;
+      --cyan: #21a9c7;
+      --cyan-dark: #087f9c;
+      --orange: #f26b38;
+      --orange-dark: #bf4218;
+      --yellow: #f6bc4f;
+      --shadow: 0 18px 55px rgba(11, 27, 50, 0.11);
+      --radius: 20px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      color: var(--night);
+      background: var(--cloud);
+      font-family: "Avenir Next", Avenir, "Segoe UI", sans-serif;
+      line-height: 1.55;
+    }
+
+    button,
+    select,
+    input {
+      font: inherit;
+    }
+
+    a {
+      color: inherit;
+    }
+
+    a:focus-visible,
+    button:focus-visible,
+    select:focus-visible,
+    input:focus-visible,
+    [tabindex]:focus-visible {
+      outline: 3px solid var(--yellow);
+      outline-offset: 3px;
+    }
+
+    .skip-link {
+      position: fixed;
+      z-index: 100;
+      top: 10px;
+      left: 10px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      color: var(--night);
+      background: var(--yellow);
+      transform: translateY(-150%);
+      transition: transform 160ms ease;
+    }
+
+    .skip-link:focus {
+      transform: translateY(0);
+    }
+
+    .site-header {
+      position: relative;
+      overflow: hidden;
+      min-height: 730px;
+      color: #fff;
+      background:
+        linear-gradient(115deg, rgba(11, 27, 50, 0.96), rgba(10, 40, 68, 0.89)),
+        repeating-linear-gradient(90deg, transparent 0 86px, rgba(255,255,255,.035) 87px 88px);
+    }
+
+    .site-header::after {
+      content: "";
+      position: absolute;
+      right: -18vw;
+      bottom: 64px;
+      width: 88vw;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,.6), transparent);
+      transform: rotate(-13deg);
+      transform-origin: right center;
+    }
+
+    .nav,
+    .hero,
+    main,
+    .footer-inner {
+      width: min(1180px, calc(100% - 40px));
+      margin-inline: auto;
+    }
+
+    .nav {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 26px 0;
+      border-bottom: 1px solid rgba(255,255,255,.14);
+    }
+
+    .wordmark {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-family: "Arial Narrow", "Avenir Next Condensed", sans-serif;
+      font-size: .9rem;
+      font-weight: 800;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    .wordmark-mark {
+      display: grid;
+      width: 34px;
+      height: 34px;
+      place-items: center;
+      border: 1px solid rgba(255,255,255,.45);
+      border-radius: 50%;
+      color: var(--yellow);
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 24px;
+      font-size: .82rem;
+      font-weight: 700;
+      letter-spacing: .04em;
+    }
+
+    .nav-links a {
+      color: rgba(255,255,255,.76);
+      text-decoration: none;
+    }
+
+    .nav-links a:hover {
+      color: #fff;
+    }
+
+    .hero {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1.4fr) minmax(280px, .6fr);
+      gap: 80px;
+      align-items: end;
+      padding: 92px 0 78px;
+    }
+
+    .flight-tag,
+    .section-kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      margin: 0 0 19px;
+      font-family: "SFMono-Regular", Consolas, monospace;
+      font-size: .72rem;
+      font-weight: 700;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+
+    .flight-tag {
+      color: var(--yellow);
+    }
+
+    .flight-tag::before,
+    .section-kicker::before {
+      content: "";
+      width: 32px;
+      height: 2px;
+      background: currentColor;
+    }
+
+    h1,
+    h2,
+    h3,
+    p {
+      margin-top: 0;
+    }
+
+    h1 {
+      max-width: 780px;
+      margin-bottom: 24px;
+      font-family: "Arial Narrow", "Avenir Next Condensed", sans-serif;
+      font-size: clamp(4.3rem, 10vw, 8rem);
+      font-weight: 900;
+      line-height: .82;
+      letter-spacing: -.055em;
+      text-transform: uppercase;
+    }
+
+    h1 span {
+      display: block;
+      color: transparent;
+      -webkit-text-stroke: 1px rgba(255,255,255,.62);
+    }
+
+    .hero-deck {
+      max-width: 670px;
+      margin-bottom: 0;
+      color: rgba(255,255,255,.72);
+      font-size: 1.12rem;
+    }
+
+    .hero-stats {
+      margin: 0;
+      border-top: 1px solid rgba(255,255,255,.28);
+    }
+
+    .hero-stats div {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 16px;
+      align-items: baseline;
+      padding: 19px 0;
+      border-bottom: 1px solid rgba(255,255,255,.14);
+    }
+
+    .hero-stats dt {
+      color: rgba(255,255,255,.55);
+      font-size: .73rem;
+      font-weight: 800;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    .hero-stats dd {
+      margin: 0;
+      font-family: "SFMono-Regular", Consolas, monospace;
+      font-size: 1.45rem;
+      font-weight: 800;
+      letter-spacing: -.04em;
+    }
+
+    main {
+      padding: 94px 0 110px;
+    }
+
+    .intro {
+      display: grid;
+      grid-template-columns: .75fr 1.25fr;
+      gap: 70px;
+      align-items: start;
+      margin-bottom: 100px;
+    }
+
+    .intro h2 {
+      margin-bottom: 0;
+      font-family: "Arial Narrow", "Avenir Next Condensed", sans-serif;
+      font-size: clamp(2.5rem, 5vw, 4.2rem);
+      line-height: .95;
+      letter-spacing: -.04em;
+      text-transform: uppercase;
+    }
+
+    .intro-copy {
+      columns: 2;
+      column-gap: 38px;
+      color: #40536a;
+      font-size: .98rem;
+    }
+
+    .intro-copy p {
+      break-inside: avoid;
+    }
+
+    .visual-section {
+      margin-top: 92px;
+    }
+
+    .section-head {
+      display: grid;
+      grid-template-columns: 1fr minmax(290px, .56fr);
+      gap: 70px;
+      align-items: end;
+      margin-bottom: 30px;
+    }
+
+    .section-kicker {
+      margin-bottom: 12px;
+      color: var(--cyan-dark);
+    }
+
+    .section-title {
+      max-width: 750px;
+      margin-bottom: 0;
+      font-family: "Arial Narrow", "Avenir Next Condensed", sans-serif;
+      font-size: clamp(2.8rem, 5vw, 4.8rem);
+      font-weight: 900;
+      line-height: .93;
+      letter-spacing: -.045em;
+      text-transform: uppercase;
+    }
+
+    .section-summary {
+      margin-bottom: 3px;
+      color: #52657b;
+      font-size: 1rem;
+    }
+
+    .chart-card {
+      position: relative;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--paper);
+      box-shadow: var(--shadow);
+    }
+
+    .chart-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+      align-items: end;
+      justify-content: space-between;
+      padding: 21px 24px;
+      border-bottom: 1px solid var(--line);
+      background: #fbfdff;
+    }
+
+    .control-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: end;
+    }
+
+    .control {
+      display: grid;
+      gap: 5px;
+    }
+
+    .control label {
+      color: var(--muted);
+      font-size: .66rem;
+      font-weight: 800;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+    }
+
+    .control select,
+    .control input {
+      min-width: 144px;
+      height: 39px;
+      padding: 0 35px 0 12px;
+      border: 1px solid #bac9d8;
+      border-radius: 7px;
+      color: var(--night);
+      background: #fff;
+      font-weight: 700;
+    }
+
+    .control input {
+      width: 150px;
+      padding-right: 12px;
+    }
+
+    .legend-inline {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      align-items: center;
+      color: var(--muted);
+      font-size: .72rem;
+      font-weight: 700;
+    }
+
+    .legend-inline span {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .legend-gradient {
+      display: inline-block;
+      width: 74px;
+      height: 8px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--cyan), var(--yellow), var(--orange));
+    }
+
+    .bubble-key {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      border: 2px solid #547087;
+      border-radius: 50%;
+    }
+
+    .chart-frame {
+      position: relative;
+      min-height: 570px;
+      padding: 12px 17px 4px 6px;
+    }
+
+    .chart-scroll {
+      overflow-x: auto;
+      overscroll-behavior-inline: contain;
+    }
+
+    .chart-frame svg {
+      display: block;
+      width: 100%;
+      min-height: 550px;
+    }
+
+    #matrix-chart {
+      min-width: 760px;
+    }
+
+    .loading-state,
+    .error-state {
+      position: absolute;
+      inset: 0;
+      z-index: 3;
+      display: grid;
+      place-items: center;
+      padding: 30px;
+      color: var(--muted);
+      background: rgba(255,255,255,.92);
+      text-align: center;
+    }
+
+    .loading-state::before {
+      content: "";
+      width: 34px;
+      height: 34px;
+      margin: 0 auto 12px;
+      border: 3px solid var(--line);
+      border-top-color: var(--cyan);
+      border-radius: 50%;
+      animation: spin 800ms linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(1turn); }
+    }
+
+    .chart-note {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      min-height: 61px;
+      margin: 0;
+      padding: 17px 24px;
+      border-top: 1px solid var(--line);
+      color: #425870;
+      background: #f7fafc;
+      font-size: .84rem;
+    }
+
+    .chart-note strong {
+      color: var(--night);
+    }
+
+    .note-signal {
+      flex: 0 0 auto;
+      width: 9px;
+      height: 9px;
+      margin-top: 6px;
+      border-radius: 50%;
+      background: var(--orange);
+      box-shadow: 0 0 0 5px rgba(242,107,56,.12);
+    }
+
+    .explanation-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+      margin-top: 24px;
+    }
+
+    .explanation {
+      padding: 28px 30px 26px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: rgba(255,255,255,.64);
+    }
+
+    .explanation-label {
+      margin-bottom: 9px;
+      color: var(--orange-dark);
+      font-family: "SFMono-Regular", Consolas, monospace;
+      font-size: .68rem;
+      font-weight: 800;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    .explanation h3 {
+      margin-bottom: 10px;
+      font-family: "Arial Narrow", "Avenir Next Condensed", sans-serif;
+      font-size: 1.55rem;
+      line-height: 1;
+      letter-spacing: -.025em;
+      text-transform: uppercase;
+    }
+
+    .explanation p {
+      margin-bottom: 0;
+      color: #52657b;
+      font-size: .9rem;
+    }
+
+    .data-note {
+      display: grid;
+      grid-template-columns: .65fr 1.35fr;
+      gap: 45px;
+      margin-top: 96px;
+      padding: 40px;
+      border-radius: var(--radius);
+      color: #fff;
+      background: var(--night);
+    }
+
+    .data-note h2 {
+      margin-bottom: 0;
+      font-family: "Arial Narrow", "Avenir Next Condensed", sans-serif;
+      font-size: 2.35rem;
+      line-height: 1;
+      text-transform: uppercase;
+    }
+
+    .data-note p {
+      margin-bottom: 12px;
+      color: rgba(255,255,255,.7);
+    }
+
+    .data-note p:last-child {
+      margin-bottom: 0;
+    }
+
+    .data-note a {
+      color: var(--yellow);
+    }
+
+    footer {
+      padding: 28px 0 45px;
+      color: var(--muted);
+      background: var(--cloud);
+      font-size: .78rem;
+    }
+
+    .footer-inner {
+      display: flex;
+      justify-content: space-between;
+      gap: 20px;
+      padding-top: 23px;
+      border-top: 1px solid var(--line);
+    }
+
+    .tooltip {
+      position: fixed;
+      z-index: 20;
+      width: max-content;
+      max-width: 260px;
+      padding: 12px 14px;
+      border: 1px solid rgba(255,255,255,.13);
+      border-radius: 9px;
+      color: #fff;
+      background: rgba(7, 21, 39, .96);
+      box-shadow: 0 12px 30px rgba(0,0,0,.22);
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(5px);
+      transition: opacity 100ms ease, transform 100ms ease;
+      font-size: .76rem;
+      line-height: 1.45;
+    }
+
+    .tooltip.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .tooltip strong {
+      display: block;
+      margin-bottom: 5px;
+      color: var(--yellow);
+      font-size: .92rem;
+    }
+
+    .tooltip-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 22px;
+      color: rgba(255,255,255,.7);
+    }
+
+    .tooltip-row b {
+      color: #fff;
+    }
+
+    .axis text {
+      fill: #62768c;
+      font-size: 11px;
+    }
+
+    .axis path,
+    .axis line {
+      stroke: #cdd8e3;
+    }
+
+    .grid line {
+      stroke: #e8eef4;
+    }
+
+    .grid path {
+      display: none;
+    }
+
+    .axis-label {
+      fill: #344b63;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+
+    .quadrant-label {
+      fill: #8293a5;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+
+    .airline-label {
+      fill: var(--night);
+      font-family: "SFMono-Regular", Consolas, monospace;
+      font-size: 11px;
+      font-weight: 900;
+      paint-order: stroke;
+      stroke: #fff;
+      stroke-width: 4px;
+      stroke-linejoin: round;
+    }
+
+    .matrix-label {
+      fill: #52687e;
+      font-family: "SFMono-Regular", Consolas, monospace;
+      font-size: 10px;
+      font-weight: 800;
+    }
+
+    .matrix-count {
+      font-family: "SFMono-Regular", Consolas, monospace;
+      font-size: 9px;
+      font-weight: 800;
+      pointer-events: none;
+    }
+
+    @media (max-width: 860px) {
+      .site-header {
+        min-height: auto;
+      }
+
+      .hero,
+      .intro,
+      .section-head,
+      .data-note {
+        grid-template-columns: 1fr;
+      }
+
+      .hero {
+        gap: 55px;
+        padding-top: 70px;
+      }
+
+      .hero-stats {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+      }
+
+      .hero-stats div {
+        display: block;
+        padding-right: 15px;
+      }
+
+      .hero-stats dt {
+        margin-bottom: 5px;
+      }
+
+      .hero-stats dd {
+        font-size: 1.15rem;
+      }
+
+      .intro,
+      .section-head {
+        gap: 28px;
+      }
+
+      .explanation-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .nav,
+      .hero,
+      main,
+      .footer-inner {
+        width: min(100% - 24px, 1180px);
+      }
+
+      .nav-links {
+        display: none;
+      }
+
+      h1 {
+        font-size: clamp(3.6rem, 19vw, 5.4rem);
+      }
+
+      .hero-stats {
+        grid-template-columns: 1fr;
+      }
+
+      .hero-stats div {
+        display: grid;
+      }
+
+      main {
+        padding-top: 64px;
+      }
+
+      .intro {
+        margin-bottom: 70px;
+      }
+
+      .intro-copy {
+        columns: 1;
+      }
+
+      .chart-toolbar {
+        align-items: stretch;
+      }
+
+      .control-group,
+      .control,
+      .control select,
+      .control input {
+        width: 100%;
+      }
+
+      .chart-frame {
+        min-height: 500px;
+      }
+
+      #scatter-chart {
+        min-width: 640px;
+      }
+
+      .data-note {
+        padding: 28px;
+      }
+
+      .footer-inner {
+        display: block;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        scroll-behavior: auto !important;
+        animation-duration: .001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .001ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to visualizations</a>
+
+  <header class="site-header">
+    <nav class="nav" aria-label="Page sections">
+      <div class="wordmark">
+        <span class="wordmark-mark" aria-hidden="true">↗</span>
+        OpenFlights route study
+      </div>
+      <div class="nav-links">
+        <a href="#airlines">Airline view</a>
+        <a href="#airports">Airport view</a>
+        <a href="#method">Data notes</a>
+      </div>
+    </nav>
+
+    <div class="hero">
+      <div>
+        <p class="flight-tag">Historical route network / D3.js</p>
+        <h1>Air routes, <span>two altitudes.</span></h1>
+        <p class="hero-deck">
+          One dataset, two ways to read it: compare how airline networks are shaped,
+          then descend into the connections linking the world’s busiest route hubs.
+        </p>
+      </div>
+      <dl class="hero-stats" aria-label="Dataset summary">
+        <div>
+          <dt>Route records</dt>
+          <dd id="stat-routes">—</dd>
+        </div>
+        <div>
+          <dt>Airline codes</dt>
+          <dd id="stat-airlines">—</dd>
+        </div>
+        <div>
+          <dt>Airport codes</dt>
+          <dd id="stat-airports">—</dd>
+        </div>
+      </dl>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="intro" aria-labelledby="intro-title">
+      <h2 id="intro-title">The network has scale—and shape.</h2>
+      <div class="intro-copy">
+        <p>
+          A raw route count tells only part of the story. An airline can accumulate
+          many route records inside a compact network, or spread fewer records across
+          a much broader set of airports. The first view makes that contrast visible.
+        </p>
+        <p>
+          Airports reveal a different structure. By arranging the most connected
+          airports as both origins and destinations, the second view exposes strong
+          corridors, reciprocal links, and regional clusters without implying
+          geographic positions that are absent from this dataset.
+        </p>
+      </div>
+    </section>
+
+    <section class="visual-section" id="airlines" aria-labelledby="airlines-title">
+      <div class="section-head">
+        <div>
+          <p class="section-kicker">Visualization 1 · Airline comparison</p>
+          <h2 class="section-title" id="airlines-title">Broad reach or dense network?</h2>
+        </div>
+        <p class="section-summary">
+          Each circle is an airline code. Position compares network breadth with route
+          records; size shows the number of listed aircraft types.
+        </p>
+      </div>
+
+      <div class="chart-card">
+        <div class="chart-toolbar">
+          <div class="control-group">
+            <div class="control">
+              <label for="airline-count">Show airlines</label>
+              <select id="airline-count">
+                <option value="40">Top 40</option>
+                <option value="70" selected>Top 70</option>
+                <option value="120">Top 120</option>
+                <option value="568">All airlines</option>
+              </select>
+            </div>
+            <div class="control">
+              <label for="airline-search">Find airline code</label>
+              <input id="airline-search" maxlength="3" placeholder="e.g. FR" autocomplete="off">
+            </div>
+          </div>
+          <div class="legend-inline" aria-label="Scatterplot legend">
+            <span><i class="legend-gradient" aria-hidden="true"></i> fewer → more records per airport</span>
+            <span><i class="bubble-key" aria-hidden="true"></i> aircraft-type variety</span>
+          </div>
+        </div>
+
+        <div class="chart-frame chart-scroll">
+          <div class="loading-state" id="scatter-loading">Reading route records…</div>
+          <svg id="scatter-chart" role="img" aria-labelledby="scatter-svg-title scatter-svg-desc">
+            <title id="scatter-svg-title">Airline network breadth and route record scatterplot</title>
+            <desc id="scatter-svg-desc">Airlines are positioned by distinct airports served and number of route records.</desc>
+          </svg>
+        </div>
+        <p class="chart-note" id="scatter-note" aria-live="polite">
+          <span class="note-signal" aria-hidden="true"></span>
+          <span>Hover or focus a circle to inspect an airline.</span>
+        </p>
+      </div>
+
+      <div class="explanation-grid">
+        <article class="explanation">
+          <p class="explanation-label">Interpretation 1</p>
+          <h3>Route totals hide different network strategies</h3>
+          <p>
+            FR sits high with a comparatively narrow airport footprint, indicating
+            many route records concentrated across its network. AA and UA reach far
+            more airports with similarly high totals. AF and KL appear farther right
+            but lower, showing broad reach with fewer records per served airport.
+            These are network-shape comparisons, not measures of passengers or flights.
+          </p>
+        </article>
+        <article class="explanation">
+          <p class="explanation-label">Design decisions 1</p>
+          <h3>A scatterplot reveals relationships, not just rankings</h3>
+          <p>
+            Two quantitative axes expose trade-offs that a bar chart would hide.
+            Circle area encodes aircraft-type variety, while a cyan-to-orange scale
+            highlights route-record density. Median guides create readable quadrants;
+            direct labels identify standout airlines. Filtering, code search, keyboard
+            focus, and tooltips support closer inspection without crowding the chart.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <section class="visual-section" id="airports" aria-labelledby="airports-title">
+      <div class="section-head">
+        <div>
+          <p class="section-kicker">Visualization 2 · Airport connections</p>
+          <h2 class="section-title" id="airports-title">Where the busiest hubs meet.</h2>
+        </div>
+        <p class="section-summary">
+          Rows are origins and columns are destinations. Darker cells indicate more
+          route records between an airport pair.
+        </p>
+      </div>
+
+      <div class="chart-card">
+        <div class="chart-toolbar">
+          <div class="control-group">
+            <div class="control">
+              <label for="matrix-size">Network size</label>
+              <select id="matrix-size">
+                <option value="15">Top 15 airports</option>
+                <option value="20" selected>Top 20 airports</option>
+                <option value="25">Top 25 airports</option>
+              </select>
+            </div>
+            <div class="control">
+              <label for="matrix-airline">Airline scope</label>
+              <select id="matrix-airline">
+                <option value="ALL">All airlines</option>
+              </select>
+            </div>
+          </div>
+          <div class="legend-inline" aria-label="Matrix legend">
+            <span>0</span>
+            <span><i class="legend-gradient" style="background:linear-gradient(90deg,#edf2f6,#67c7d9,#f26b38)" aria-hidden="true"></i></span>
+            <span>more route records</span>
+          </div>
+        </div>
+
+        <div class="chart-frame chart-scroll">
+          <div class="loading-state" id="matrix-loading">Building airport network…</div>
+          <svg id="matrix-chart" role="img" aria-labelledby="matrix-svg-title matrix-svg-desc">
+            <title id="matrix-svg-title">Origin and destination route connectivity matrix</title>
+            <desc id="matrix-svg-desc">A heatmap showing route record counts between the busiest airports.</desc>
+          </svg>
+        </div>
+        <p class="chart-note" id="matrix-note" aria-live="polite">
+          <span class="note-signal" aria-hidden="true"></span>
+          <span id="matrix-readout">Hover or focus a cell to inspect a route corridor.</span>
+        </p>
+      </div>
+
+      <div class="explanation-grid">
+        <article class="explanation">
+          <p class="explanation-label">Interpretation 2</p>
+          <h3>Hub rank does not guarantee a strong mutual corridor</h3>
+          <p>
+            ATL is the most connected airport in the full dataset, yet the matrix
+            shows that connections among top hubs are uneven. ATL–ORD forms the
+            strongest two-way corridor in the default view, while transatlantic pairs
+            such as JFK–LHR and intra-Asian pairs such as BKK–HKG also stand out.
+            Mirrored intensity around the diagonal reveals that most major links are
+            recorded in both directions.
+          </p>
+        </article>
+        <article class="explanation">
+          <p class="explanation-label">Design decisions 2</p>
+          <h3>A matrix prioritizes connection structure</h3>
+          <p>
+            Airports use the same degree-based order on both axes, so the diagonal
+            becomes a stable reference and reciprocal routes are easy to compare.
+            Colour intensity encodes route-record count more compactly than a dense
+            node-link diagram. Exact values appear in tooltips and the live readout;
+            row and column highlighting aid tracing. Network-size and airline filters
+            support overview and focused analysis.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <section class="data-note" id="method" aria-labelledby="method-title">
+      <h2 id="method-title">Read the data carefully.</h2>
+      <div>
+        <p>
+          Source: historical route data from the
+          <a href="https://openflights.org/data.php#route" target="_blank" rel="noreferrer">OpenFlights database</a>.
+          Fields used here are airline code, source airport, destination airport,
+          codeshare flag, stops, and equipment.
+        </p>
+        <p>
+          A row records a listed route, not the number of departures, passengers, or
+          seats. “Aircraft types” counts unique equipment codes listed by an airline.
+          Airport and airline names or coordinates are not included in this file, so
+          codes are shown directly and no geographic position is inferred.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+      <span>Interactive data visualization assignment · D3.js</span>
+      <span>Data loaded from <code>data/routes.dat.txt</code></span>
+    </div>
+  </footer>
+
+  <div class="tooltip" id="tooltip" role="tooltip"></div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const DATA_PATH = "data/routes.dat.txt";
+      const fmt = d3.format(",");
+      const fmt1 = d3.format(".1f");
+      const tooltip = d3.select("#tooltip");
+      const scatterSvg = d3.select("#scatter-chart");
+      const matrixSvg = d3.select("#matrix-chart");
+      let routeRows = [];
+      let airlineStats = [];
+      let airportStats = [];
+      let resizeTimer;
+
+      function cleanCode(value) {
+        return value && value !== "\\N" ? value.trim() : "";
+      }
+
+      function showTooltip(event, html) {
+        tooltip.html(html).classed("visible", true);
+        moveTooltip(event);
+      }
+
+      function moveTooltip(event) {
+        const node = tooltip.node();
+        const pad = 14;
+        let x = event.clientX + 15;
+        let y = event.clientY + 15;
+        const box = node.getBoundingClientRect();
+        if (x + box.width + pad > window.innerWidth) x = event.clientX - box.width - 15;
+        if (y + box.height + pad > window.innerHeight) y = event.clientY - box.height - 15;
+        tooltip.style("left", `${Math.max(pad, x)}px`).style("top", `${Math.max(pad, y)}px`);
+      }
+
+      function hideTooltip() {
+        tooltip.classed("visible", false);
+      }
+
+      function tooltipRows(rows) {
+        return rows.map(([label, value]) =>
+          `<span class="tooltip-row"><span>${label}</span><b>${value}</b></span>`
+        ).join("");
+      }
+
+      function parseData(text) {
+        const parsed = d3.dsvFormat(",").parseRows(text);
+        routeRows = parsed.map(row => ({
+          airline: cleanCode(row[0]) || "Unknown",
+          source: cleanCode(row[2]),
+          destination: cleanCode(row[4]),
+          codeshare: row[6] === "Y",
+          stops: Number(row[7]) || 0,
+          equipment: cleanCode(row[8]).split(/\s+/).filter(Boolean)
+        })).filter(d => d.source && d.destination);
+
+        const airlineRollup = d3.rollup(
+          routeRows,
+          rows => {
+            const airports = new Set();
+            const destinations = new Set();
+            const pairs = new Set();
+            const equipment = new Set();
+            let codeshare = 0;
+            rows.forEach(d => {
+              airports.add(d.source);
+              airports.add(d.destination);
+              destinations.add(d.destination);
+              pairs.add(`${d.source}>${d.destination}`);
+              d.equipment.forEach(code => equipment.add(code));
+              if (d.codeshare) codeshare += 1;
+            });
+            return {
+              routes: rows.length,
+              airports: airports.size,
+              destinations: destinations.size,
+              pairs: pairs.size,
+              equipment: equipment.size,
+              codeshare
+            };
+          },
+          d => d.airline
+        );
+
+        airlineStats = Array.from(airlineRollup, ([code, values]) => ({
+          code,
+          ...values,
+          density: values.routes / values.airports
+        })).sort((a, b) => d3.descending(a.routes, b.routes));
+
+        const airportMap = new Map();
+        routeRows.forEach(d => {
+          if (!airportMap.has(d.source)) {
+            airportMap.set(d.source, { code: d.source, inbound: 0, outbound: 0, peers: new Set() });
+          }
+          if (!airportMap.has(d.destination)) {
+            airportMap.set(d.destination, { code: d.destination, inbound: 0, outbound: 0, peers: new Set() });
+          }
+          const source = airportMap.get(d.source);
+          const destination = airportMap.get(d.destination);
+          source.outbound += 1;
+          source.peers.add(d.destination);
+          destination.inbound += 1;
+          destination.peers.add(d.source);
+        });
+
+        airportStats = Array.from(airportMap.values(), d => ({
+          ...d,
+          total: d.inbound + d.outbound,
+          peerCount: d.peers.size
+        })).sort((a, b) => d3.descending(a.total, b.total));
+      }
+
+      function updateSummary() {
+        d3.select("#stat-routes").text(fmt(routeRows.length));
+        d3.select("#stat-airlines").text(fmt(airlineStats.length));
+        d3.select("#stat-airports").text(fmt(airportStats.length));
+
+        const options = d3.select("#matrix-airline")
+          .selectAll("option.airline-option")
+          .data(airlineStats.slice(0, 15), d => d.code);
+
+        options.enter()
+          .append("option")
+          .attr("class", "airline-option")
+          .attr("value", d => d.code)
+          .text(d => `${d.code} · ${fmt(d.routes)} records`);
+      }
+
+      function drawScatter() {
+        const requested = Number(d3.select("#airline-count").property("value"));
+        const data = airlineStats.slice(0, Math.min(requested, airlineStats.length));
+        const svgNode = scatterSvg.node();
+        const width = Math.max(640, svgNode.parentElement.clientWidth - 8);
+        const height = 550;
+        const margin = { top: 35, right: 38, bottom: 63, left: 77 };
+        const innerW = width - margin.left - margin.right;
+        const innerH = height - margin.top - margin.bottom;
+        const xMedian = d3.median(data, d => d.airports);
+        const yMedian = d3.median(data, d => d.routes);
+
+        scatterSvg.attr("viewBox", `0 0 ${width} ${height}`);
+        scatterSvg.selectAll("*:not(title):not(desc)").remove();
+
+        const x = d3.scaleLinear()
+          .domain([0, d3.max(data, d => d.airports) * 1.08])
+          .nice()
+          .range([0, innerW]);
+
+        const y = d3.scaleLinear()
+          .domain([0, d3.max(data, d => d.routes) * 1.08])
+          .nice()
+          .range([innerH, 0]);
+
+        const radius = d3.scaleSqrt()
+          .domain([0, d3.max(data, d => d.equipment) || 1])
+          .range([4, 18]);
+
+        const densityExtent = d3.extent(data, d => d.density);
+        const densityMid = d3.median(data, d => d.density);
+        const color = d3.scaleLinear()
+          .domain([densityExtent[0], densityMid, densityExtent[1]])
+          .range(["#21a9c7", "#f6bc4f", "#f26b38"])
+          .clamp(true);
+
+        const g = scatterSvg.append("g")
+          .attr("transform", `translate(${margin.left},${margin.top})`);
+
+        g.append("g")
+          .attr("class", "grid")
+          .attr("transform", `translate(0,${innerH})`)
+          .call(d3.axisBottom(x).ticks(width < 800 ? 6 : 9).tickSize(-innerH).tickFormat(""))
+          .call(g => g.select(".domain").remove());
+
+        g.append("g")
+          .attr("class", "grid")
+          .call(d3.axisLeft(y).ticks(6).tickSize(-innerW).tickFormat(""))
+          .call(g => g.select(".domain").remove());
+
+        const guides = g.append("g").attr("aria-hidden", "true");
+        guides.append("line")
+          .attr("x1", x(xMedian)).attr("x2", x(xMedian))
+          .attr("y1", 0).attr("y2", innerH)
+          .attr("stroke", "#91a5b7").attr("stroke-dasharray", "4 5");
+        guides.append("line")
+          .attr("x1", 0).attr("x2", innerW)
+          .attr("y1", y(yMedian)).attr("y2", y(yMedian))
+          .attr("stroke", "#91a5b7").attr("stroke-dasharray", "4 5");
+
+        guides.append("text")
+          .attr("class", "quadrant-label")
+          .attr("x", 8).attr("y", 14)
+          .text("Dense / concentrated");
+        guides.append("text")
+          .attr("class", "quadrant-label")
+          .attr("x", innerW - 8).attr("y", 14)
+          .attr("text-anchor", "end")
+          .text("Large / broad");
+
+        g.append("g")
+          .attr("class", "axis")
+          .attr("transform", `translate(0,${innerH})`)
+          .call(d3.axisBottom(x).ticks(width < 800 ? 6 : 9).tickFormat(d3.format("~s")));
+
+        g.append("g")
+          .attr("class", "axis")
+          .call(d3.axisLeft(y).ticks(6).tickFormat(d3.format("~s")));
+
+        g.append("text")
+          .attr("class", "axis-label")
+          .attr("x", innerW / 2)
+          .attr("y", innerH + 49)
+          .attr("text-anchor", "middle")
+          .text("Distinct airports served");
+
+        g.append("text")
+          .attr("class", "axis-label")
+          .attr("transform", "rotate(-90)")
+          .attr("x", -innerH / 2)
+          .attr("y", -55)
+          .attr("text-anchor", "middle")
+          .text("Route records");
+
+        const circles = g.append("g")
+          .selectAll("circle")
+          .data(data, d => d.code)
+          .join("circle")
+          .attr("cx", d => x(d.airports))
+          .attr("cy", d => y(d.routes))
+          .attr("r", d => radius(d.equipment))
+          .attr("fill", d => color(d.density))
+          .attr("fill-opacity", .79)
+          .attr("stroke", "#fff")
+          .attr("stroke-width", 1.5)
+          .attr("tabindex", 0)
+          .attr("role", "img")
+          .attr("aria-label", d =>
+            `${d.code}: ${fmt(d.routes)} route records across ${fmt(d.airports)} airports`
+          )
+          .on("pointerenter focus", function(event, d) {
+            d3.select(this).attr("stroke", "#0b1b32").attr("stroke-width", 2.5);
+            const html = `<strong>Airline ${d.code}</strong>${tooltipRows([
+              ["Route records", fmt(d.routes)],
+              ["Airports served", fmt(d.airports)],
+              ["Records / airport", fmt1(d.density)],
+              ["Aircraft types", fmt(d.equipment)],
+              ["Codeshare share", `${fmt1(d.codeshare / d.routes * 100)}%`]
+            ])}`;
+            showTooltip(event, html);
+            d3.select("#scatter-note").html(
+              `<span class="note-signal" aria-hidden="true"></span><span><strong>${d.code}</strong> records ${fmt(d.routes)} routes across ${fmt(d.airports)} airports—${fmt1(d.density)} records per airport.</span>`
+            );
+          })
+          .on("pointermove", moveTooltip)
+          .on("pointerleave blur", function() {
+            d3.select(this).attr("stroke", "#fff").attr("stroke-width", 1.5);
+            hideTooltip();
+          });
+
+        const labelCodes = new Set(["FR", "AA", "UA", "DL", "AF", "KL", "WN", "U2"]);
+        const labels = data.filter(d => labelCodes.has(d.code));
+        g.append("g")
+          .selectAll("text")
+          .data(labels)
+          .join("text")
+          .attr("class", "airline-label")
+          .attr("x", d => x(d.airports) + radius(d.equipment) + 4)
+          .attr("y", d => y(d.routes) - radius(d.equipment) - 2)
+          .text(d => d.code);
+
+        function applySearch() {
+          const query = d3.select("#airline-search").property("value").trim().toUpperCase();
+          circles
+            .attr("opacity", d => !query || d.code.includes(query) ? 1 : .12)
+            .attr("stroke", d => query && d.code === query ? "#0b1b32" : "#fff")
+            .attr("stroke-width", d => query && d.code === query ? 3 : 1.5);
+
+          if (query) {
+            const match = data.find(d => d.code === query);
+            d3.select("#scatter-note").html(
+              `<span class="note-signal" aria-hidden="true"></span><span>${
+                match
+                  ? `<strong>${match.code}</strong> has ${fmt(match.routes)} route records across ${fmt(match.airports)} airports.`
+                  : `<strong>${query}</strong> is not in the current top-${data.length} view. Increase “Show airlines” to search farther.`
+              }</span>`
+            );
+          }
+        }
+
+        d3.select("#airline-search").on("input", applySearch);
+        applySearch();
+      }
+
+      function drawMatrix() {
+        const size = Number(d3.select("#matrix-size").property("value"));
+        const airline = d3.select("#matrix-airline").property("value");
+        const filtered = airline === "ALL"
+          ? routeRows
+          : routeRows.filter(d => d.airline === airline);
+
+        const degree = new Map();
+        filtered.forEach(d => {
+          degree.set(d.source, (degree.get(d.source) || 0) + 1);
+          degree.set(d.destination, (degree.get(d.destination) || 0) + 1);
+        });
+
+        const airports = Array.from(degree, ([code, total]) => ({ code, total }))
+          .sort((a, b) => d3.descending(a.total, b.total))
+          .slice(0, size);
+
+        const codes = new Set(airports.map(d => d.code));
+        const counts = d3.rollup(
+          filtered.filter(d => codes.has(d.source) && codes.has(d.destination)),
+          rows => rows.length,
+          d => d.source,
+          d => d.destination
+        );
+
+        const cells = [];
+        airports.forEach((origin, row) => {
+          airports.forEach((destination, col) => {
+            cells.push({
+              origin: origin.code,
+              destination: destination.code,
+              row,
+              col,
+              value: counts.get(origin.code)?.get(destination.code) || 0
+            });
+          });
+        });
+
+        const svgNode = matrixSvg.node();
+        const width = Math.max(760, svgNode.parentElement.clientWidth - 8);
+        const height = 570;
+        const margin = { top: 91, right: 45, bottom: 25, left: 88 };
+        const available = Math.min(width - margin.left - margin.right, height - margin.top - margin.bottom);
+        const cell = available / airports.length;
+        const matrixW = cell * airports.length;
+        const matrixH = matrixW;
+        const matrixX = Math.max(margin.left, (width - matrixW) / 2);
+        const maxValue = d3.max(cells, d => d.value) || 1;
+        const color = d3.scaleSequential()
+          .domain([0, maxValue])
+          .interpolator(t => d3.interpolateRgbBasis(["#edf2f6", "#79cbd9", "#f6bc4f", "#f26b38"])(Math.pow(t, .62)));
+
+        matrixSvg.attr("viewBox", `0 0 ${width} ${height}`);
+        matrixSvg.selectAll("*:not(title):not(desc)").remove();
+
+        const g = matrixSvg.append("g")
+          .attr("transform", `translate(${matrixX},${margin.top})`);
+
+        const rowLabels = g.append("g")
+          .selectAll("text")
+          .data(airports)
+          .join("text")
+          .attr("class", "matrix-label row-label")
+          .attr("x", -10)
+          .attr("y", (_, i) => i * cell + cell / 2)
+          .attr("text-anchor", "end")
+          .attr("dominant-baseline", "middle")
+          .text(d => d.code);
+
+        const colLabels = g.append("g")
+          .selectAll("text")
+          .data(airports)
+          .join("text")
+          .attr("class", "matrix-label col-label")
+          .attr("transform", (_, i) => `translate(${i * cell + cell / 2},-10) rotate(-55)`)
+          .attr("text-anchor", "start")
+          .text(d => d.code);
+
+        g.append("text")
+          .attr("class", "axis-label")
+          .attr("x", matrixW / 2)
+          .attr("y", matrixH + 21)
+          .attr("text-anchor", "middle")
+          .text("Destination airport →");
+
+        g.append("text")
+          .attr("class", "axis-label")
+          .attr("transform", "rotate(-90)")
+          .attr("x", -matrixH / 2)
+          .attr("y", -66)
+          .attr("text-anchor", "middle")
+          .text("Origin airport →");
+
+        const rects = g.append("g")
+          .selectAll("rect")
+          .data(cells)
+          .join("rect")
+          .attr("x", d => d.col * cell + .7)
+          .attr("y", d => d.row * cell + .7)
+          .attr("width", Math.max(1, cell - 1.4))
+          .attr("height", Math.max(1, cell - 1.4))
+          .attr("rx", Math.min(2.5, cell * .08))
+          .attr("fill", d => d.origin === d.destination ? "#d8e1ea" : color(d.value))
+          .attr("tabindex", d => d.origin !== d.destination && d.value > 0 ? 0 : null)
+          .attr("role", d => d.origin !== d.destination && d.value > 0 ? "img" : null)
+          .attr("aria-label", d => d.origin !== d.destination && d.value > 0
+            ? `${d.origin} to ${d.destination}: ${d.value} route records`
+            : null
+          )
+          .on("pointerenter focus", function(event, d) {
+            if (d.origin === d.destination) return;
+            rects.attr("opacity", cellData =>
+              cellData.row === d.row || cellData.col === d.col ? 1 : .25
+            );
+            rowLabels
+              .attr("fill", (_, i) => i === d.row ? "#0b1b32" : "#8b9bab")
+              .attr("font-size", (_, i) => i === d.row ? 12 : 10);
+            colLabels
+              .attr("fill", (_, i) => i === d.col ? "#0b1b32" : "#8b9bab")
+              .attr("font-size", (_, i) => i === d.col ? 12 : 10);
+
+            const reverse = counts.get(d.destination)?.get(d.origin) || 0;
+            const html = `<strong>${d.origin} → ${d.destination}</strong>${tooltipRows([
+              ["Outbound records", fmt(d.value)],
+              ["Reverse direction", fmt(reverse)],
+              ["Airline scope", airline === "ALL" ? "All" : airline]
+            ])}`;
+            showTooltip(event, html);
+            d3.select("#matrix-readout").html(
+              `<strong>${d.origin} → ${d.destination}</strong>: ${fmt(d.value)} route records; reverse direction: ${fmt(reverse)}.`
+            );
+          })
+          .on("pointermove", moveTooltip)
+          .on("pointerleave blur", function() {
+            rects.attr("opacity", 1);
+            rowLabels.attr("fill", null).attr("font-size", null);
+            colLabels.attr("fill", null).attr("font-size", null);
+            hideTooltip();
+          });
+
+        if (cell >= 23) {
+          g.append("g")
+            .selectAll("text")
+            .data(cells.filter(d => d.value > 0 && d.origin !== d.destination))
+            .join("text")
+            .attr("class", "matrix-count")
+            .attr("x", d => d.col * cell + cell / 2)
+            .attr("y", d => d.row * cell + cell / 2)
+            .attr("text-anchor", "middle")
+            .attr("dominant-baseline", "middle")
+            .attr("fill", d => d.value / maxValue > .46 ? "#fff" : "#16344e")
+            .text(d => d.value);
+        }
+
+        const pairs = new Map();
+        cells.filter(d => d.value > 0 && d.origin !== d.destination).forEach(d => {
+          const key = [d.origin, d.destination].sort().join("–");
+          pairs.set(key, (pairs.get(key) || 0) + d.value);
+        });
+        const strongest = Array.from(pairs, ([pair, value]) => ({ pair, value }))
+          .sort((a, b) => d3.descending(a.value, b.value))[0];
+
+        d3.select("#matrix-readout").html(
+          strongest
+            ? `Strongest two-way corridor in this view: <strong>${strongest.pair}</strong> with ${fmt(strongest.value)} combined route records.`
+            : "No connections are available for this selection."
+        );
+      }
+
+      function fail(message) {
+        d3.selectAll(".loading-state")
+          .attr("class", "error-state")
+          .html(`<div><strong>Visualization could not load.</strong><br>${message}</div>`);
+      }
+
+      async function init() {
+        try {
+          if (!window.d3) throw new Error("D3.js was not available.");
+          const response = await fetch(DATA_PATH);
+          if (!response.ok) throw new Error(`The data file returned ${response.status}.`);
+          parseData(await response.text());
+          updateSummary();
+          drawScatter();
+          drawMatrix();
+          d3.selectAll(".loading-state").remove();
+
+          d3.select("#airline-count").on("change", drawScatter);
+          d3.select("#matrix-size").on("change", drawMatrix);
+          d3.select("#matrix-airline").on("change", drawMatrix);
+
+          window.addEventListener("resize", () => {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(() => {
+              drawScatter();
+              drawMatrix();
+            }, 180);
+          });
+        } catch (error) {
+          console.error(error);
+          fail("Run the page through a local web server and confirm that data/routes.dat.txt is present.");
+        }
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>
